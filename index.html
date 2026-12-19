@@ -26,6 +26,10 @@
         </div>
     </aside>
 
+    <aside id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+        Ingen täckning – väntar på uppkoppling...
+    </aside>
+
     <section id="login-view" class="view">
         <div class="login-card">
             <h1>Poängjakt</h1>
@@ -113,7 +117,13 @@
 
         <main>
             <section id="challenges-section">
-                <h2>Utmaningar</h2>
+                <div class="section-heading-row">
+                    <h2>Utmaningar</h2>
+                    <label class="filter-toggle">
+                        <input type="checkbox" id="hide-completed-toggle">
+                        <span>Dölj avklarade</span>
+                    </label>
+                </div>
                 <div id="accordion-container"></div>
             </section>
 
@@ -202,9 +212,12 @@
             </section>
 
             <section class="admin-card">
-                <h3>Händelselista</h3>
-                <p class="form-hint">Rensa test-händelser innan resan startar.</p>
-                <button type="button" id="clear-feed-btn" class="btn-danger">Rensa händelselista</button>
+                <h3>Slutresultat &amp; Händelselista</h3>
+                <p class="form-hint">Kopiera topplistan för prisutdelning/chatt eller rensa händelselistan inför resan.</p>
+                <div class="admin-card-actions">
+                    <button type="button" id="copy-results-btn" class="btn-secondary">Kopiera slutresultat</button>
+                    <button type="button" id="clear-feed-btn" class="btn-danger">Rensa händelselista</button>
+                </div>
             </section>
         </main>
     </section>

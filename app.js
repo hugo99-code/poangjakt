@@ -14,10 +14,13 @@ let initialLoadDone = false;
 let toastTimer = null;
 let authMode = "login";
 let deferredInstallPrompt = null;
+let hideCompleted = false;
+let hasConnectedOnce = false;
 
 const positiveTiers = [1, 2, 3, 5, 10];
 const SESSION_KEY = "current_session";
 const INSTALL_DISMISSED_KEY = "install_banner_dismissed";
+const HIDE_COMPLETED_KEY = "hide_completed_challenges";
 const DEFAULT_SHARE_URL = "https://hugo99-code.github.io/poangjakt/";
 const FEED_DISPLAY_LIMIT = 10;
 
@@ -410,6 +413,34 @@ function initInstallBanner() {
     });
 }
 
+// --- OFFLINE-INDIKATOR ---
+function setOfflineBannerVisible(isOffline) {
+    const banner = document.getElementById("offline-banner");
+    if (!banner) return;
+    banner.classList.toggle("hidden", !isOffline);
+}
+
+function initConnectionMonitor() {
+    if (navigator.onLine === false) {
+        setOfflineBannerVisible(true);
+    }
+
+    window.addEventListener("offline", () => setOfflineBannerVisible(true));
+    window.addEventListener("online", () => {
+        if (hasConnectedOnce) setOfflineBannerVisible(false);
+    });
+
+    database.ref(".info/connected").on("value", (snap) => {
+        const connected = snap.val() === true;
+        if (connected) {
+            hasConnectedOnce = true;
+            setOfflineBannerVisible(false);
+        } else if (hasConnectedOnce || navigator.onLine === false) {
+            setOfflineBannerVisible(true);
+        }
+    });
+}
+
 // --- FIREBASE ANSLUTNING & REALTIDSLYSSNARE ---
 firebase.auth().signInAnonymously().catch((error) => {
     console.error("Kunde inte upprätta säker anslutning:", error);
@@ -763,6 +794,25 @@ function pushFeedEvent(eventPayload) {
         });
 }
 
+function removeFeedEventsForChallenge(username, challengeId) {
+    const updates = {};
+    let count = 0;
+    db_feed.forEach(item => {
+        if (
+            item.type === "challenge" &&
+            item.username.toLowerCase() === username.toLowerCase() &&
+            item.challengeId === challengeId
+        ) {
+            updates[item._key] = null;
+            count++;
+        }
+    });
+    if (count === 0) return;
+    database.ref("jukola_data/feed").update(updates).catch((err) => {
+        console.warn("Kunde inte ta bort händelse från händelselistan:", err);
+    });
+}
+
 function renderActivityFeed() {
     const container = document.getElementById("activity-feed");
     if (!container) return;
@@ -908,6 +958,9 @@ async function toggleChallenge(id) {
                     return current;
                 });
                 await setUserChallengeCompleted(user, id, false);
+                if (!user.isAdmin) {
+                    removeFeedEventsForChallenge(user.username, id);
+                }
             }
             return;
         }
@@ -922,6 +975,8 @@ async function toggleChallenge(id) {
                 points: ch.points,
                 isFirst: false
             });
+        } else if (isAlreadyDone && !user.isAdmin) {
+            removeFeedEventsForChallenge(user.username, id);
         }
     } catch (err) {
         console.error("Kunde inte spara ändring:", err);
@@ -1015,11 +1070,22 @@ function renderAllAccordions(keepOpen = false) {
         const listDiv = document.createElement("div");
         listDiv.className = "challenge-list";
 
-        tierChallenges.forEach(ch => {
-            listDiv.appendChild(createChallengeItem(ch, {
-                isChecked: myCompleted.has(ch.id)
-            }));
-        });
+        const visibleChallenges = hideCompleted
+            ? tierChallenges.filter(ch => !myCompleted.has(ch.id))
+            : tierChallenges;
+
+        if (visibleChallenges.length === 0) {
+            const doneMsg = document.createElement("div");
+            doneMsg.className = "tier-all-done";
+            doneMsg.textContent = "Alla utmaningar i denna kategori är avklarade!";
+            listDiv.appendChild(doneMsg);
+        } else {
+            visibleChallenges.forEach(ch => {
+                listDiv.appendChild(createChallengeItem(ch, {
+                    isChecked: myCompleted.has(ch.id)
+                }));
+            });
+        }
 
         details.appendChild(listDiv);
         fragment.appendChild(details);
@@ -1042,23 +1108,34 @@ function renderAllAccordions(keepOpen = false) {
         const listDiv = document.createElement("div");
         listDiv.className = "challenge-list";
 
-        firstChallenges.forEach(ch => {
-            const owner = getFirstClaimOwner(ch.id);
-            const isMine = myCompleted.has(ch.id) || (owner && owner.userKey === currentUser._key);
-            const isTakenByOther = Boolean(owner && owner.userKey !== currentUser._key);
+        const visibleFirst = hideCompleted
+            ? firstChallenges.filter(ch => !myCompleted.has(ch.id) && !getFirstClaimOwner(ch.id))
+            : firstChallenges;
 
-            const prefixText = isTakenByOther
-                ? `❌ [Tagen av ${owner.username}]`
-                : `[${ch.points}p]`;
+        if (visibleFirst.length === 0) {
+            const doneMsg = document.createElement("div");
+            doneMsg.className = "tier-all-done";
+            doneMsg.textContent = "Inga lediga först till kvarn-utmaningar kvar!";
+            listDiv.appendChild(doneMsg);
+        } else {
+            visibleFirst.forEach(ch => {
+                const owner = getFirstClaimOwner(ch.id);
+                const isMine = myCompleted.has(ch.id) || (owner && owner.userKey === currentUser._key);
+                const isTakenByOther = Boolean(owner && owner.userKey !== currentUser._key);
 
-            listDiv.appendChild(createChallengeItem(ch, {
-                isChecked: isMine,
-                isDisabled: isTakenByOther,
-                isTakenByOther,
-                prefixText,
-                prefixClass: "points-label"
-            }));
-        });
+                const prefixText = isTakenByOther
+                    ? `❌ [Tagen av ${owner.username}]`
+                    : `[${ch.points}p]`;
+
+                listDiv.appendChild(createChallengeItem(ch, {
+                    isChecked: isMine,
+                    isDisabled: isTakenByOther,
+                    isTakenByOther,
+                    prefixText,
+                    prefixClass: "points-label"
+                }));
+            });
+        }
 
         details.appendChild(listDiv);
         fragment.appendChild(details);
@@ -1081,13 +1158,24 @@ function renderAllAccordions(keepOpen = false) {
         const listDiv = document.createElement("div");
         listDiv.className = "challenge-list";
 
-        minusChallenges.forEach(ch => {
-            listDiv.appendChild(createChallengeItem(ch, {
-                isChecked: myCompleted.has(ch.id),
-                prefixText: `[${ch.points}p]`,
-                prefixClass: "minus-badge"
-            }));
-        });
+        const visibleMinus = hideCompleted
+            ? minusChallenges.filter(ch => !myCompleted.has(ch.id))
+            : minusChallenges;
+
+        if (visibleMinus.length === 0) {
+            const doneMsg = document.createElement("div");
+            doneMsg.className = "tier-all-done";
+            doneMsg.textContent = "Alla minuspoäng är redan ikryssade!";
+            listDiv.appendChild(doneMsg);
+        } else {
+            visibleMinus.forEach(ch => {
+                listDiv.appendChild(createChallengeItem(ch, {
+                    isChecked: myCompleted.has(ch.id),
+                    prefixText: `[${ch.points}p]`,
+                    prefixClass: "minus-badge"
+                }));
+            });
+        }
 
         details.appendChild(listDiv);
         fragment.appendChild(details);
@@ -1096,11 +1184,8 @@ function renderAllAccordions(keepOpen = false) {
     container.replaceChildren(fragment);
 }
 
-function renderLeaderboard() {
-    const board = document.getElementById("leaderboard-body");
-    if (!board) return;
-
-    const scoreboard = db_users
+function getRankedScoreboard() {
+    const sorted = db_users
         .filter(user => !user.isAdmin)
         .map(user => ({
             name: user.username,
@@ -1108,28 +1193,42 @@ function renderLeaderboard() {
         }))
         .sort((a, b) => (b.points !== a.points ? b.points - a.points : a.name.localeCompare(b.name, "sv")));
 
-    const fragment = document.createDocumentFragment();
     let currentPosition = 1;
     let previousPoints = null;
 
-    scoreboard.forEach((player, index) => {
+    return sorted.map((player, index) => {
         if (player.points !== previousPoints) {
             currentPosition = index + 1;
         }
         previousPoints = player.points;
+        return { ...player, position: currentPosition };
+    });
+}
 
+function renderLeaderboard() {
+    const board = document.getElementById("leaderboard-body");
+    if (!board) return;
+
+    const scoreboard = getRankedScoreboard();
+    const fragment = document.createDocumentFragment();
+    const myNameLower = currentUser && !currentUser.isAdmin ? currentUser.username.toLowerCase() : null;
+
+    scoreboard.forEach(player => {
         const tr = document.createElement("tr");
+        if (myNameLower && player.name.toLowerCase() === myNameLower) {
+            tr.className = "leaderboard-me";
+        }
 
         const posTd = document.createElement("td");
         posTd.className = "rank-cell";
-        if (currentPosition <= 3) {
+        if (player.position <= 3) {
             const badge = document.createElement("span");
-            const medalClass = currentPosition === 1 ? "gold-medal" : currentPosition === 2 ? "silver-medal" : "bronze-medal";
+            const medalClass = player.position === 1 ? "gold-medal" : player.position === 2 ? "silver-medal" : "bronze-medal";
             badge.className = `rank-badge ${medalClass}`;
-            badge.textContent = String(currentPosition);
+            badge.textContent = String(player.position);
             posTd.appendChild(badge);
         } else {
-            posTd.textContent = String(currentPosition);
+            posTd.textContent = String(player.position);
         }
 
         const nameTd = document.createElement("td");
@@ -1286,6 +1385,48 @@ async function addChallengeFromAdmin() {
     }
 }
 
+async function editChallenge(ch) {
+    if (!currentUser || !currentUser.isAdmin) return;
+
+    const nextTextRaw = prompt("Ändra utmaningstext:", ch.text);
+    if (nextTextRaw === null) return;
+    const nextText = nextTextRaw.trim();
+    if (!nextText) {
+        showToast("Utmaningstexten får inte vara tom.", true);
+        return;
+    }
+    if (nextText.length > 200) {
+        showToast("Utmaningstexten får vara max 200 tecken.", true);
+        return;
+    }
+
+    const nextPointsRaw = prompt("Ändra poängvärde (t.ex. 1, 2, 3, 5, 10 eller -1 till -10):", String(ch.points));
+    if (nextPointsRaw === null) return;
+    const nextPoints = parseInt(nextPointsRaw.trim(), 10);
+    if (Number.isNaN(nextPoints)) {
+        showToast("Ogiltigt poängvärde.", true);
+        return;
+    }
+
+    try {
+        if (!db_challengesInFirebase) {
+            const updatedList = db_challenges.map(c => (
+                c.id === ch.id ? { ...c, text: nextText, points: nextPoints } : c
+            ));
+            await seedChallengesMap(updatedList);
+        } else {
+            await database.ref(`jukola_data/challenges/${ch._key}`).update({
+                text: nextText,
+                points: nextPoints
+            });
+        }
+        showToast("Utmaningen har uppdaterats!");
+    } catch (err) {
+        console.error("Kunde inte uppdatera utmaning:", err);
+        showToast("Kunde inte uppdatera utmaningen.", true);
+    }
+}
+
 async function deleteChallenge(ch) {
     if (!currentUser || !currentUser.isAdmin) return;
 
@@ -1359,6 +1500,22 @@ async function deleteUser(user) {
         console.error("Kunde inte radera användare:", err);
         showToast("Kunde inte radera löparen.", true);
     }
+}
+
+async function copyFinalResults() {
+    if (!currentUser || !currentUser.isAdmin) return;
+
+    const scoreboard = getRankedScoreboard();
+    if (scoreboard.length === 0) {
+        showToast("Inga tävlande på topplistan ännu.", true);
+        return;
+    }
+
+    const lines = ["Poängjakt – Slutresultat"];
+    scoreboard.forEach(player => {
+        lines.push(`${player.position}. ${player.name} – ${player.points} p`);
+    });
+    await copyTextToClipboard(lines.join("\n"), "Slutresultat kopierat!");
 }
 
 async function clearActivityFeed() {
@@ -1444,14 +1601,26 @@ function renderAdminChallenges() {
         info.appendChild(pts);
         info.appendChild(document.createTextNode(ch.text));
 
+        const actions = document.createElement("div");
+        actions.className = "admin-challenge-actions";
+
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn-secondary btn-xs";
+        editBtn.textContent = "Ändra";
+        editBtn.addEventListener("click", () => editChallenge(ch));
+
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn-danger btn-xs";
         delBtn.textContent = "Ta bort";
         delBtn.addEventListener("click", () => deleteChallenge(ch));
 
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+
         row.appendChild(info);
-        row.appendChild(delBtn);
+        row.appendChild(actions);
         fragment.appendChild(row);
     });
 
@@ -1532,35 +1701,54 @@ function closeQrModal() {
     if (modal) modal.classList.remove("active");
 }
 
-async function copyShareUrl() {
-    const url = getShareUrl();
+async function copyTextToClipboard(text, successMsg) {
     try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(url);
-            showToast("Länk kopierad!");
+            await navigator.clipboard.writeText(text);
+            showToast(successMsg);
             return;
         }
     } catch (e) {
         // Fall tillbaka på temporärt textfält
     }
 
-    const temp = document.createElement("input");
-    temp.value = url;
+    const temp = document.createElement("textarea");
+    temp.value = text;
+    temp.setAttribute("readonly", "");
+    temp.style.position = "fixed";
+    temp.style.opacity = "0";
     document.body.appendChild(temp);
     temp.select();
     try {
         document.execCommand("copy");
-        showToast("Länk kopierad!");
+        showToast(successMsg);
     } catch (e) {
-        showToast("Kunde inte kopiera länken automatiskt.", true);
+        showToast("Kunde inte kopiera automatiskt.", true);
     }
     document.body.removeChild(temp);
+}
+
+async function copyShareUrl() {
+    await copyTextToClipboard(getShareUrl(), "Länk kopierad!");
 }
 
 // --- HÄNDELSELYSSNARE VID START ---
 document.addEventListener("DOMContentLoaded", () => {
     initInstallBanner();
+    initConnectionMonitor();
     setAuthMode("login");
+
+    // Läs sparad inställning för "Dölj avklarade"
+    hideCompleted = localStorage.getItem(HIDE_COMPLETED_KEY) === "1";
+    const hideCompletedToggle = document.getElementById("hide-completed-toggle");
+    if (hideCompletedToggle) {
+        hideCompletedToggle.checked = hideCompleted;
+        hideCompletedToggle.addEventListener("change", () => {
+            hideCompleted = hideCompletedToggle.checked;
+            localStorage.setItem(HIDE_COMPLETED_KEY, hideCompleted ? "1" : "0");
+            renderAllAccordions(true);
+        });
+    }
 
     if (currentUser) {
         showGameView();
@@ -1662,6 +1850,9 @@ document.addEventListener("DOMContentLoaded", () => {
             addChallengeFromAdmin();
         });
     }
+
+    const copyResultsBtn = document.getElementById("copy-results-btn");
+    if (copyResultsBtn) copyResultsBtn.addEventListener("click", copyFinalResults);
 
     const clearFeedBtn = document.getElementById("clear-feed-btn");
     if (clearFeedBtn) clearFeedBtn.addEventListener("click", clearActivityFeed);

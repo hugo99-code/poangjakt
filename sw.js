@@ -1,4 +1,4 @@
-const CACHE_NAME = 'poangjakt-v6';
+const CACHE_NAME = 'poangjakt-v7';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
