@@ -1,4 +1,4 @@
-const CACHE_NAME = 'poangjakt-v5';
+const CACHE_NAME = 'poangjakt-v6';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -15,7 +15,7 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then((cache) => cache.addAll(PRECACHE_ASSETS.map((url) => new Request(url, { cache: 'no-cache' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -37,9 +37,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Nätverk först så uppdateringar syns direkt, med cache-reserv vid dålig täckning
+  // Nätverk först (revalidera mot servern så nya uppdateringar syns direkt), med cache-reserv offline
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.ok && response.type === 'basic') {
           const copy = response.clone();

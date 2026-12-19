@@ -788,13 +788,6 @@ function renderActivityFeed() {
         if (item.isFirst) row.classList.add("feed-item-first");
         else if (item.type === "challenge" && item.points < 0) row.classList.add("feed-item-minus");
 
-        let iconText = "";
-        if (item.type === "join") {
-            iconText = "👋";
-        } else if (!item.isFirst && item.points < 0) {
-            iconText = "😬";
-        }
-
         const body = document.createElement("div");
         body.className = "feed-body";
 
@@ -832,13 +825,6 @@ function renderActivityFeed() {
         body.appendChild(textLine);
         body.appendChild(timeEl);
 
-        if (iconText) {
-            const iconSpan = document.createElement("span");
-            iconSpan.className = "feed-icon";
-            iconSpan.setAttribute("aria-hidden", "true");
-            iconSpan.textContent = iconText;
-            row.appendChild(iconSpan);
-        }
         row.appendChild(body);
         fragment.appendChild(row);
     });
