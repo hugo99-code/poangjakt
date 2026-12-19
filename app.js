@@ -8,6 +8,7 @@ let db_challenges = defaultChallenges.map(ch => ({
 let db_challengesInFirebase = false;
 let db_firstClaims = {};
 let db_feed = [];
+let feedWriteBlocked = false;
 let currentUser = null;
 let initialLoadDone = false;
 let toastTimer = null;
@@ -561,7 +562,7 @@ function setAuthMode(mode) {
         passInput.autocomplete = isRegister ? "new-password" : "current-password";
     }
     if (submitBtn) {
-        submitBtn.textContent = isRegister ? "Skapa konto & börja spela" : "Logga in";
+        submitBtn.textContent = isRegister ? "Skapa konto" : "Logga in";
         submitBtn.classList.toggle("btn-secondary", isRegister);
     }
     if (errorText) errorText.textContent = "";
@@ -749,9 +750,17 @@ function pushFeedEvent(eventPayload) {
         ...eventPayload,
         timestamp: firebase.database.ServerValue.TIMESTAMP
     };
-    database.ref("jukola_data/feed").push(payload).catch((err) => {
-        console.warn("Kunde inte skriva till händelselistan (uppdatera ev. Firebase-regler):", err);
-    });
+    database.ref("jukola_data/feed").push(payload)
+        .then(() => {
+            feedWriteBlocked = false;
+        })
+        .catch((err) => {
+            console.warn("Kunde inte skriva till händelselistan:", err);
+            if (err && (err.code === "PERMISSION_DENIED" || String(err.message || "").includes("PERMISSION_DENIED"))) {
+                feedWriteBlocked = true;
+                renderActivityFeed();
+            }
+        });
 }
 
 function renderActivityFeed() {
@@ -764,7 +773,9 @@ function renderActivityFeed() {
     if (visibleItems.length === 0) {
         const empty = document.createElement("div");
         empty.className = "feed-empty";
-        empty.textContent = "Inga händelser ännu — var först ut med en utmaning!";
+        empty.textContent = feedWriteBlocked
+            ? "Händelselistan saknar skrivbehörighet i Firebase — uppdatera reglerna med database.rules.json."
+            : "Inga händelser ännu — var först ut med en utmaning!";
         fragment.appendChild(empty);
         container.replaceChildren(fragment);
         return;
