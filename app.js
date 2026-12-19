@@ -19,7 +19,7 @@ const positiveTiers = [1, 2, 3, 5, 10];
 const SESSION_KEY = "current_session";
 const INSTALL_DISMISSED_KEY = "install_banner_dismissed";
 const DEFAULT_SHARE_URL = "https://hugo99-code.github.io/poangjakt/";
-const FEED_DISPLAY_LIMIT = 25;
+const FEED_DISPLAY_LIMIT = 10;
 
 // Firebase-konfiguration
 const firebaseConfig = {
@@ -197,7 +197,7 @@ function sortChallenges(list) {
 function formatRelativeTime(timestamp, now = Date.now()) {
     if (!timestamp) return "nyss";
     const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
-    if (diffSec < 45) return "just nu";
+    if (diffSec < 60) return "just nu";
     const diffMin = Math.floor(diffSec / 60);
     if (diffMin < 60) return `${diffMin} min sedan`;
     const diffHours = Math.floor(diffMin / 60);
@@ -788,17 +788,11 @@ function renderActivityFeed() {
         if (item.isFirst) row.classList.add("feed-item-first");
         else if (item.type === "challenge" && item.points < 0) row.classList.add("feed-item-minus");
 
-        const iconSpan = document.createElement("span");
-        iconSpan.className = "feed-icon";
-        iconSpan.setAttribute("aria-hidden", "true");
+        let iconText = "";
         if (item.type === "join") {
-            iconSpan.textContent = "👋";
-        } else if (item.isFirst) {
-            iconSpan.textContent = "🏆";
-        } else if (item.points < 0) {
-            iconSpan.textContent = "😬";
-        } else {
-            iconSpan.textContent = "✅";
+            iconText = "👋";
+        } else if (!item.isFirst && item.points < 0) {
+            iconText = "😬";
         }
 
         const body = document.createElement("div");
@@ -838,7 +832,13 @@ function renderActivityFeed() {
         body.appendChild(textLine);
         body.appendChild(timeEl);
 
-        row.appendChild(iconSpan);
+        if (iconText) {
+            const iconSpan = document.createElement("span");
+            iconSpan.className = "feed-icon";
+            iconSpan.setAttribute("aria-hidden", "true");
+            iconSpan.textContent = iconText;
+            row.appendChild(iconSpan);
+        }
         row.appendChild(body);
         fragment.appendChild(row);
     });
