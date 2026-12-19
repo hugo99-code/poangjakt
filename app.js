@@ -883,13 +883,34 @@ function renderLeaderboard() {
 }
 
 // --- SÖKFUNKTION ---
+function matchesSearchQuery(text, rawQuery) {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return true;
+
+    const lowerText = text.toLowerCase();
+    const lowerTerm = trimmed.toLowerCase();
+    const hasLeadingSpace = /^\s/.test(rawQuery);
+    const hasTrailingSpace = /\s$/.test(rawQuery);
+
+    if (!hasLeadingSpace && !hasTrailingSpace) {
+        return lowerText.includes(lowerTerm);
+    }
+
+    const escaped = lowerTerm
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/\s+/g, "\\s+");
+    const startBoundary = "(?:^|[^\\p{L}\\p{N}])";
+    const endBoundary = hasTrailingSpace ? "(?=$|[^\\p{L}\\p{N}])" : "";
+    const regex = new RegExp(startBoundary + escaped + endBoundary, "u");
+    return regex.test(lowerText);
+}
+
 function renderSearch(query) {
     const searchDropdown = document.getElementById("search-results");
     if (!searchDropdown || !currentUser) return;
 
-    const term = query.trim().toLowerCase();
     const filtered = sortChallenges(
-        db_challenges.filter(ch => ch.text.toLowerCase().includes(term))
+        db_challenges.filter(ch => matchesSearchQuery(ch.text, query))
     );
 
     const fragment = document.createDocumentFragment();
