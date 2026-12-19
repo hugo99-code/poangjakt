@@ -2,10 +2,16 @@
 <html lang="sv">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#005192">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Poängjakt">
     <title>Poängjakt</title>
-    <link rel="stylesheet" href="style.css?v=13">
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
@@ -13,26 +19,27 @@
         <div class="login-card">
             <h1>Poängjakt</h1>
             <h2>Logga in eller Skapa konto</h2>
-            <div class="input-group">
-                <input type="text" id="username-input" placeholder="Användarnamn">
-                <input type="password" id="password-input" placeholder="Lösenord">
-            </div>
-            <button onclick="handleAuth('login')">Logga in</button>
-            <button onclick="handleAuth('register')" class="btn-secondary">Skapa nytt konto</button>
-            
-            <button onclick="switchView('reset-view')" class="btn-link">Glömt eller vill byta lösenord?</button>
-            
-            <p id="login-error" class="error-text"></p>
+            <form id="login-form">
+                <div class="input-group">
+                    <input type="text" id="username-input" placeholder="Användarnamn" autocomplete="username" maxlength="50" required>
+                    <input type="password" id="password-input" placeholder="Lösenord" autocomplete="current-password" required>
+                </div>
+                <button type="submit">Logga in</button>
+                <button type="button" id="register-btn" class="btn-secondary">Skapa nytt konto</button>
+            </form>
 
-            <div style="background: #f8f9fa; border-left: 4px solid var(--primary-color, #2ecc71); padding: 15px; border-radius: 6px; text-align: left; font-size: 0.9rem; line-height: 1.4; margin-top: 20px;">
-                <h3 style="margin-top: 0; color: var(--primary-color, #2ecc71); margin-bottom: 10px;">Läs innan du skapar konto</h3>
-                <ul style="margin: 0; padding-left: 20px; color: #444;">
-                    <li style="margin-bottom: 5px;">Börja med att ladda ned webbplatsen som en app på din mobil för bästa upplevelse</li>
-                    <li style="margin-bottom: 5px;">Användarnamn ska för enkelhetens skull vara förnamn och klubbens förkortning (t.ex. Hugo OKS)</li>
-                    <li style="margin-bottom: 5px;">Spelet är byggt på tillit, checka bara av genomförda utmaningar</li>
-                    <li style="margin-bottom: 5px;">Utmaningarna under "först till kvarn" går till den som genomför OCH checkar av utmaningen först</li>
-                    <li style="margin-bottom: 5px;">Den som leder vid landstigningen i Stockholm vinner</li>
-                    <li style="margin-top: 10px; list-style-type: none; margin-left: -20px; font-size: 0.85rem; color: #666; border-top: 1px solid #ddd; padding-top: 8px;">Skapad av Hugo Lindbärg, vid frågor eller förslag på fler utmaningar SMS:a 0730704499</li>
+            <button type="button" id="go-reset-btn" class="btn-link">Vill du byta lösenord?</button>
+
+            <p id="login-error" class="error-text" role="alert"></p>
+
+            <div class="info-box">
+                <h3>Läs innan du skapar konto</h3>
+                <ul>
+                    <li>Börja med att ladda ned webbplatsen som en app på din mobil för bästa upplevelse</li>
+                    <li>Användarnamn ska för enkelhetens skull vara förnamn och klubbens förkortning (t.ex. Hugo OKS)</li>
+                    <li>Spelet är byggt på tillit, checka bara av genomförda utmaningar</li>
+                    <li>Utmaningarna under "först till kvarn" går till den som genomför OCH checkar av utmaningen först</li>
+                    <li>Den som leder vid landstigningen i Stockholm vinner</li>
                 </ul>
             </div>
         </div>
@@ -40,15 +47,18 @@
 
     <section id="reset-view" class="view hidden">
         <div class="login-card">
-            <h1>Byt Lösenord </h1>
-            <p style="font-size: 0.9rem; color: #666; margin-bottom: 15px;">Skriv in ditt exakta användarnamn och ditt nya önskade lösenord.</p>
-            <div class="input-group">
-                <input type="text" id="reset-username-input" placeholder="Ditt användarnamn">
-                <input type="password" id="reset-password-input" placeholder="Skriv ditt NYA lösenord">
-            </div>
-            <button onclick="handleSelfReset()">Spara nytt lösenord</button>
-            <button onclick="switchView('login-view')" class="btn-secondary">Tillbaka</button>
-            <p id="reset-message" class="error-text"></p>
+            <h1>Byt Lösenord</h1>
+            <p class="form-hint">Skriv in ditt användarnamn, ditt nuvarande lösenord och ditt nya önskade lösenord. Har du glömt ditt lösenord kan en admin återställa det åt dig.</p>
+            <form id="reset-form">
+                <div class="input-group">
+                    <input type="text" id="reset-username-input" placeholder="Ditt användarnamn" autocomplete="username" required>
+                    <input type="password" id="reset-current-password-input" placeholder="Nuvarande lösenord" autocomplete="current-password" required>
+                    <input type="password" id="reset-password-input" placeholder="Nytt lösenord (minst 4 tecken)" autocomplete="new-password" minlength="4" required>
+                </div>
+                <button type="submit">Spara nytt lösenord</button>
+                <button type="button" id="back-login-btn" class="btn-secondary">Tillbaka</button>
+            </form>
+            <p id="reset-message" class="error-text" role="alert"></p>
         </div>
     </section>
 
@@ -57,16 +67,15 @@
             <div class="header-left">
                 <h1>Poängjakt</h1>
                 <p id="welcome-text">Laddar löpare...</p>
-                <button onclick="logout()" class="btn-link-white">Logga ut</button>
+                <button type="button" id="logout-btn" class="btn-link-white">Logga ut</button>
             </div>
-            
-            <button id="admin-nav-btn" class="btn-admin-nav hidden" onclick="switchView('admin-view')">⚙️ Adminpanelen</button>
+
+            <button type="button" id="admin-nav-btn" class="btn-admin-nav hidden">⚙️ Adminpanelen</button>
         </header>
 
         <div class="search-container">
-            <input type="text" id="search-input" placeholder="Sök efter utmaning" autocomplete="off">
-            <div id="search-results" class="search-dropdown">
-                </div>
+            <input type="text" id="search-input" placeholder="Sök efter utmaning" autocomplete="off" aria-label="Sök efter utmaning">
+            <div id="search-results" class="search-dropdown"></div>
         </div>
 
         <main>
@@ -97,29 +106,35 @@
         <header>
             <div class="header-left">
                 <h1>Adminpanelen</h1>
-                <button onclick="switchView('game-view')" class="btn-link-white">◀ Tillbaka till spelet</button>
+                <button type="button" id="back-game-btn" class="btn-link-white">◀ Tillbaka till spelet</button>
             </div>
         </header>
 
         <main>
             <section class="admin-card">
                 <h3>Lägg till ny utmaning</h3>
-                <div class="input-group">
-                    <input type="text" id="new-ch-text" placeholder="Vad är utmaningen?">
-                    <select id="new-ch-points">
-                        <option value="1">1 Poäng</option>
-                        <option value="2">2 Poäng</option>
-                        <option value="3">3 Poäng</option>
-                        <option value="5">5 Poäng</option>
-                        <option value="10">10 Poäng</option>
-                        <option value="-1">-1 Poäng</option>
-                        <option value="-2">-2 Poäng</option>
-                        <option value="-3">-3 Poäng</option>
-                        <option value="-5">-5 Poäng</option>
-                        <option value="-10">-10 Poäng</option>
-                    </select>
-                </div>
-                <button onclick="addChallengeFromAdmin()">Lägg till utmaning</button>
+                <form id="add-challenge-form">
+                    <div class="input-group">
+                        <input type="text" id="new-ch-text" placeholder="Vad är utmaningen?" maxlength="200" required>
+                        <select id="new-ch-points" aria-label="Poängvärde">
+                            <option value="1">1 Poäng</option>
+                            <option value="2">2 Poäng</option>
+                            <option value="3">3 Poäng</option>
+                            <option value="5">5 Poäng</option>
+                            <option value="10">10 Poäng</option>
+                            <option value="-1">-1 Poäng</option>
+                            <option value="-2">-2 Poäng</option>
+                            <option value="-3">-3 Poäng</option>
+                            <option value="-5">-5 Poäng</option>
+                            <option value="-10">-10 Poäng</option>
+                        </select>
+                        <label class="checkbox-inline">
+                            <input type="checkbox" id="new-ch-first">
+                            <span>Först till kvarn (bara en löpare kan ta denna)</span>
+                        </label>
+                    </div>
+                    <button type="submit">Lägg till utmaning</button>
+                </form>
             </section>
 
             <section class="admin-card">
@@ -130,32 +145,39 @@
                             <tr>
                                 <th>Användarnamn</th>
                                 <th>Roll</th>
-                                <th>Åtgärd</th> </tr>
+                                <th>Åtgärd</th>
                             </tr>
                         </thead>
                         <tbody id="admin-users-body"></tbody>
                     </table>
                 </div>
             </section>
+
+            <section class="admin-card">
+                <details class="admin-challenges-details">
+                    <summary><span>Hantera utmaningar</span></summary>
+                    <div id="admin-challenges-list" class="admin-challenges-list"></div>
+                </details>
+            </section>
         </main>
     </section>
 
-    <div id="user-modal" class="modal-overlay">
+    <div id="user-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-user-title">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="modal-user-title">Löparens utmaningar</h2>
-                <button class="modal-close-btn" onclick="closeUserModal()">&times;</button>
+                <button type="button" id="modal-close-btn" class="modal-close-btn" aria-label="Stäng">&times;</button>
             </div>
-            <div id="modal-challenges-list" class="modal-body">
-                </div>
+            <div id="modal-challenges-list" class="modal-body"></div>
         </div>
     </div>
 
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
-
-    <script src="app.js?v=32"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="challenges.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>

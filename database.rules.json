@@ -1,0 +1,27 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "jukola_data": {
+      ".read": "auth != null",
+      "users": {
+        "$userKey": {
+          ".write": "auth != null",
+          ".validate": "!newData.exists() || (newData.hasChild('username') && newData.child('username').isString() && newData.child('username').val().length > 0 && newData.child('username').val().length <= 50)"
+        }
+      },
+      "challenges": {
+        "$challengeKey": {
+          ".write": "auth != null",
+          ".validate": "!newData.exists() || (newData.hasChildren(['id', 'points', 'text']) && newData.child('id').isString() && newData.child('points').isNumber() && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200)"
+        }
+      },
+      "firstClaims": {
+        "$challengeId": {
+          ".write": "auth != null",
+          ".validate": "!newData.exists() || (newData.hasChildren(['userKey', 'username']) && newData.child('userKey').isString() && newData.child('username').isString())"
+        }
+      }
+    }
+  }
+}
