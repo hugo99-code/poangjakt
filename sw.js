@@ -1,9 +1,10 @@
-const CACHE_NAME = 'poangjakt-v2';
+const CACHE_NAME = 'poangjakt-v3';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './style.css',
   './challenges.js',
+  './qr.js',
   './app.js',
   './manifest.json',
   './icon-192.png',

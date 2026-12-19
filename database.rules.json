@@ -21,6 +21,12 @@
           ".write": "auth != null",
           ".validate": "!newData.exists() || (newData.hasChildren(['userKey', 'username']) && newData.child('userKey').isString() && newData.child('username').isString())"
         }
+      },
+      "feed": {
+        ".write": "auth != null",
+        "$eventId": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['type', 'username', 'timestamp']) && newData.child('type').isString() && newData.child('username').isString() && newData.child('username').val().length <= 50)"
+        }
       }
     }
   }

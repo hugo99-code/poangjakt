@@ -7,12 +7,18 @@ let db_challenges = defaultChallenges.map(ch => ({
 }));
 let db_challengesInFirebase = false;
 let db_firstClaims = {};
+let db_feed = [];
 let currentUser = null;
 let initialLoadDone = false;
 let toastTimer = null;
+let authMode = "login";
+let deferredInstallPrompt = null;
 
 const positiveTiers = [1, 2, 3, 5, 10];
 const SESSION_KEY = "current_session";
+const INSTALL_DISMISSED_KEY = "install_banner_dismissed";
+const DEFAULT_SHARE_URL = "https://hugo99-code.github.io/poangjakt/";
+const FEED_DISPLAY_LIMIT = 25;
 
 // Firebase-konfiguration
 const firebaseConfig = {
@@ -40,6 +46,18 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
 // --- HJÄLPFUNKTIONER FÖR DATA & NYCKLAR ---
 function makeUserKey(username) {
     return encodeURIComponent(username.trim().toLowerCase()).replace(/\./g, "%2E");
+}
+
+function getShareUrl() {
+    if (
+        (location.protocol === "https:" || location.protocol === "http:") &&
+        location.hostname !== "localhost" &&
+        location.hostname !== "127.0.0.1"
+    ) {
+        const cleanPath = location.pathname.replace(/index\.html$/i, "");
+        return location.origin + cleanPath;
+    }
+    return DEFAULT_SHARE_URL;
 }
 
 function parseCompleted(raw) {
@@ -110,16 +128,34 @@ function normalizeChallenges(rawChallenges) {
     return list;
 }
 
+function normalizeFeed(rawFeed) {
+    if (!rawFeed || typeof rawFeed !== "object") return [];
+    const items = [];
+    Object.entries(rawFeed).forEach(([key, item]) => {
+        if (!item || typeof item !== "object" || typeof item.username !== "string") return;
+        items.push({
+            _key: key,
+            type: typeof item.type === "string" ? item.type : "challenge",
+            username: item.username,
+            challengeId: typeof item.challengeId === "string" ? item.challengeId : "",
+            challengeText: typeof item.challengeText === "string" ? item.challengeText : "",
+            points: Number(item.points) || 0,
+            isFirst: Boolean(item.isFirst),
+            timestamp: Number(item.timestamp) || 0
+        });
+    });
+    items.sort((a, b) => b.timestamp - a.timestamp);
+    return items;
+}
+
 function getFirstClaimOwner(challengeId) {
     const claim = db_firstClaims[challengeId];
     if (claim && typeof claim.username === "string") {
-        // Säkerställ att kontot fortfarande finns
         const stillExists = db_users.find(u => u._key === claim.userKey || u.username === claim.username);
         if (stillExists) {
             return { userKey: stillExists._key, username: stillExists.username };
         }
     }
-    // Bakåtkompatibilitet för äldre data där firstClaims inte fanns ännu
     const legacyOwner = db_users.find(u => (u.completed || []).includes(challengeId));
     if (legacyOwner) {
         return { userKey: legacyOwner._key, username: legacyOwner.username };
@@ -155,6 +191,19 @@ function sortChallenges(list) {
         }
         return a.text.localeCompare(b.text, "sv");
     });
+}
+
+function formatRelativeTime(timestamp, now = Date.now()) {
+    if (!timestamp) return "nyss";
+    const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
+    if (diffSec < 45) return "just nu";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} min sedan`;
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24) return `${diffHours} tim sedan`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return "igår";
+    return `${diffDays} dagar sedan`;
 }
 
 // --- LÖSENORDSHASHNING (PBKDF2 med ren JS SHA-256 fallback) ---
@@ -277,7 +326,6 @@ async function verifyPassword(password, user) {
         }
         return false;
     }
-    // Bakåtkompatibilitet för äldre konton med klartextlösenord (uppgraderas vid inloggning)
     if (typeof user.password === "string") {
         return user.password === password;
     }
@@ -295,6 +343,70 @@ function showToast(message, isError = false) {
     toastTimer = setTimeout(() => {
         toast.classList.remove("visible");
     }, 3000);
+}
+
+// --- INSTALLERA SOM APP-BANNER ---
+function isStandaloneApp() {
+    return (
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        window.navigator.standalone === true
+    );
+}
+
+function isIosDevice() {
+    const ua = navigator.userAgent || "";
+    const isStandardIos = /iPad|iPhone|iPod/.test(ua);
+    const isIpadOs = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+    return isStandardIos || isIpadOs;
+}
+
+function initInstallBanner() {
+    const banner = document.getElementById("install-banner");
+    const bannerText = document.getElementById("install-banner-text");
+    const installBtn = document.getElementById("install-banner-btn");
+    const closeBtn = document.getElementById("install-banner-close");
+    if (!banner || !bannerText || !installBtn || !closeBtn) return;
+
+    if (isStandaloneApp() || localStorage.getItem(INSTALL_DISMISSED_KEY) === "1") {
+        banner.classList.add("hidden");
+        return;
+    }
+
+    if (isIosDevice()) {
+        bannerText.textContent = "På iPhone/iPad: tryck på Dela-knappen i Safari och välj \"Lägg till på hemskärmen\".";
+    } else {
+        bannerText.textContent = "Lägg till Poängjakt på startskärmen för snabb åtkomst och appkänsla.";
+    }
+    banner.classList.remove("hidden");
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (localStorage.getItem(INSTALL_DISMISSED_KEY) === "1" || isStandaloneApp()) return;
+        bannerText.textContent = "Installera Poängjakt direkt på mobilen med ett tryck.";
+        installBtn.classList.remove("hidden");
+        banner.classList.remove("hidden");
+    });
+
+    installBtn.addEventListener("click", async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (choice && choice.outcome === "accepted") {
+            banner.classList.add("hidden");
+        }
+    });
+
+    window.addEventListener("appinstalled", () => {
+        banner.classList.add("hidden");
+        showToast("Poängjakt har installerats som app!");
+    });
+
+    closeBtn.addEventListener("click", () => {
+        banner.classList.add("hidden");
+        localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
+    });
 }
 
 // --- FIREBASE ANSLUTNING & REALTIDSLYSSNARE ---
@@ -315,6 +427,7 @@ firebase.auth().onAuthStateChanged((user) => {
             ? normalizeChallenges(data.challenges)
             : defaultChallenges.map(ch => ({ ...ch, isFirst: Boolean(ch.isFirst), _key: ch.id }));
         db_firstClaims = (data.firstClaims && typeof data.firstClaims === "object") ? data.firstClaims : {};
+        db_feed = normalizeFeed(data.feed);
 
         // --- AUTOMATISK INLOGGNING VID START ---
         if (!initialLoadDone) {
@@ -340,7 +453,6 @@ firebase.auth().onAuthStateChanged((user) => {
                 currentUser = foundMe;
                 updateWelcomeText();
             } else {
-                // Kontot raderades av admin under pågående session
                 logout();
                 showToast("Ditt konto har tagits bort av admin.", true);
                 return;
@@ -348,11 +460,11 @@ firebase.auth().onAuthStateChanged((user) => {
         }
 
         renderLeaderboard();
+        renderActivityFeed();
 
         if (currentUser) {
             renderAllAccordions(true);
 
-            // Uppdatera sökresultaten i realtid om sökrutan är öppen
             const searchDropdown = document.getElementById("search-results");
             const searchInput = document.getElementById("search-input");
             if (searchDropdown && searchDropdown.classList.contains("active") && searchInput) {
@@ -381,6 +493,7 @@ function switchView(viewId) {
     if (viewId === "game-view") {
         renderAllAccordions(false);
         renderLeaderboard();
+        renderActivityFeed();
     } else if (viewId === "admin-view") {
         renderAdminUsers();
         renderAdminChallenges();
@@ -395,7 +508,6 @@ function updateWelcomeText() {
 }
 
 function showGameView() {
-    // Spara enbart användarnamnet lokalt — aldrig lösenord eller hash
     localStorage.setItem(SESSION_KEY, JSON.stringify({ username: currentUser.username }));
     updateWelcomeText();
 
@@ -407,22 +519,63 @@ function showGameView() {
     document.getElementById("username-input").value = "";
     document.getElementById("password-input").value = "";
     document.getElementById("login-error").textContent = "";
+    const quickRegBtn = document.getElementById("quick-register-btn");
+    if (quickRegBtn) quickRegBtn.classList.add("hidden");
     switchView("game-view");
 }
 
 function logout() {
     localStorage.removeItem(SESSION_KEY);
     currentUser = null;
+    setAuthMode("login");
     switchView("login-view");
 }
 
-// --- INLOGGNING, REGISTRERING & LÖSENORDSBYTE ---
+// --- SMIDIGARE INLOGGNING & REGISTRERING ---
+function setAuthMode(mode) {
+    authMode = mode === "register" ? "register" : "login";
+
+    const tabLogin = document.getElementById("tab-login");
+    const tabRegister = document.getElementById("tab-register");
+    const userInput = document.getElementById("username-input");
+    const passInput = document.getElementById("password-input");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const errorText = document.getElementById("login-error");
+    const quickRegBtn = document.getElementById("quick-register-btn");
+
+    const isRegister = authMode === "register";
+
+    if (tabLogin) {
+        tabLogin.classList.toggle("active", !isRegister);
+        tabLogin.setAttribute("aria-selected", String(!isRegister));
+    }
+    if (tabRegister) {
+        tabRegister.classList.toggle("active", isRegister);
+        tabRegister.setAttribute("aria-selected", String(isRegister));
+    }
+    if (userInput) {
+        userInput.placeholder = isRegister ? "Förnamn + klubb (t.ex. Hugo OKS)" : "Användarnamn";
+    }
+    if (passInput) {
+        passInput.placeholder = isRegister ? "Välj ett lösenord (minst 4 tecken)" : "Lösenord";
+        passInput.autocomplete = isRegister ? "new-password" : "current-password";
+    }
+    if (submitBtn) {
+        submitBtn.textContent = isRegister ? "Skapa konto & börja spela" : "Logga in";
+        submitBtn.classList.toggle("btn-secondary", isRegister);
+    }
+    if (errorText) errorText.textContent = "";
+    if (quickRegBtn) quickRegBtn.classList.add("hidden");
+}
+
 async function handleAuth(type) {
     const userIn = document.getElementById("username-input").value.trim();
     const passIn = document.getElementById("password-input").value.trim();
     const errorText = document.getElementById("login-error");
+    const quickRegBtn = document.getElementById("quick-register-btn");
 
     errorText.textContent = "";
+    if (quickRegBtn) quickRegBtn.classList.add("hidden");
 
     if (!initialLoadDone) {
         errorText.textContent = "Ansluter till databasen, försök igen om ett ögonblick...";
@@ -447,7 +600,7 @@ async function handleAuth(type) {
             return;
         }
         if (existingUser) {
-            errorText.textContent = "Namnet är redan taget!";
+            errorText.textContent = "Namnet är redan taget! Byt till fliken \"Logga in\" om det är ditt konto.";
             return;
         }
 
@@ -466,7 +619,7 @@ async function handleAuth(type) {
 
         try {
             const result = await database.ref(`jukola_data/users/${userKey}`).transaction((current) => {
-                if (current) return; // Namnet hanns tas av någon annan
+                if (current) return;
                 return newUserPayload;
             });
 
@@ -481,6 +634,14 @@ async function handleAuth(type) {
                 completed: [],
                 _completedWasArray: false
             };
+
+            if (!isFirstAdmin) {
+                pushFeedEvent({
+                    type: "join",
+                    username: userIn
+                });
+            }
+
             showGameView();
             showToast(`Välkommen, ${userIn}!`);
         } catch (err) {
@@ -492,17 +653,20 @@ async function handleAuth(type) {
 
     if (type === "login") {
         if (!existingUser) {
-            errorText.textContent = "Fel användarnamn eller lösenord!";
+            errorText.textContent = `Hittade inget konto för "${userIn}". Ny här?`;
+            if (quickRegBtn) {
+                quickRegBtn.textContent = `Skapa konto som ${userIn} →`;
+                quickRegBtn.classList.remove("hidden");
+            }
             return;
         }
 
         const valid = await verifyPassword(passIn, existingUser);
         if (!valid) {
-            errorText.textContent = "Fel användarnamn eller lösenord!";
+            errorText.textContent = "Fel lösenord! Kontrollera stavningen eller be en admin återställa det.";
             return;
         }
 
-        // Uppgradera äldre klartextlösenord automatiskt till hash vid inloggning
         if (!existingUser.passwordHash && existingUser.password) {
             const salt = generateSalt();
             const passwordHash = await hashPassword(passIn, salt);
@@ -579,6 +743,98 @@ async function handleChangePassword() {
     }
 }
 
+// --- LIVE-HÄNDELSELISTA (FEED) ---
+function pushFeedEvent(eventPayload) {
+    const payload = {
+        ...eventPayload,
+        timestamp: firebase.database.ServerValue.TIMESTAMP
+    };
+    database.ref("jukola_data/feed").push(payload).catch((err) => {
+        console.warn("Kunde inte skriva till händelselistan (uppdatera ev. Firebase-regler):", err);
+    });
+}
+
+function renderActivityFeed() {
+    const container = document.getElementById("activity-feed");
+    if (!container) return;
+
+    const fragment = document.createDocumentFragment();
+    const visibleItems = db_feed.slice(0, FEED_DISPLAY_LIMIT);
+
+    if (visibleItems.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "feed-empty";
+        empty.textContent = "Inga händelser ännu — var först ut med en utmaning!";
+        fragment.appendChild(empty);
+        container.replaceChildren(fragment);
+        return;
+    }
+
+    const now = Date.now();
+    visibleItems.forEach(item => {
+        const row = document.createElement("div");
+        row.className = "feed-item";
+        if (item.isFirst) row.classList.add("feed-item-first");
+        else if (item.type === "challenge" && item.points < 0) row.classList.add("feed-item-minus");
+
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "feed-icon";
+        iconSpan.setAttribute("aria-hidden", "true");
+        if (item.type === "join") {
+            iconSpan.textContent = "👋";
+        } else if (item.isFirst) {
+            iconSpan.textContent = "🏆";
+        } else if (item.points < 0) {
+            iconSpan.textContent = "😬";
+        } else {
+            iconSpan.textContent = "✅";
+        }
+
+        const body = document.createElement("div");
+        body.className = "feed-body";
+
+        const textLine = document.createElement("p");
+        textLine.className = "feed-text";
+
+        const nameBtn = document.createElement("button");
+        nameBtn.type = "button";
+        nameBtn.className = "feed-user-btn";
+        nameBtn.textContent = item.username;
+        nameBtn.addEventListener("click", () => openUserModal(item.username));
+        textLine.appendChild(nameBtn);
+
+        if (item.type === "join") {
+            textLine.appendChild(document.createTextNode(" gick med i Poängjakt!"));
+        } else if (item.isFirst) {
+            textLine.appendChild(document.createTextNode(` tog Först till kvarn: "${item.challengeText}" `));
+        } else if (item.points < 0) {
+            textLine.appendChild(document.createTextNode(` åkte på "${item.challengeText}" `));
+        } else {
+            textLine.appendChild(document.createTextNode(` klarade "${item.challengeText}" `));
+        }
+
+        if (item.type === "challenge") {
+            const ptsPill = document.createElement("span");
+            ptsPill.className = item.points < 0 ? "feed-pts feed-pts-minus" : "feed-pts feed-pts-plus";
+            ptsPill.textContent = item.points > 0 ? `+${item.points}p` : `${item.points}p`;
+            textLine.appendChild(ptsPill);
+        }
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "feed-time";
+        timeEl.textContent = formatRelativeTime(item.timestamp, now);
+
+        body.appendChild(textLine);
+        body.appendChild(timeEl);
+
+        row.appendChild(iconSpan);
+        row.appendChild(body);
+        fragment.appendChild(row);
+    });
+
+    container.replaceChildren(fragment);
+}
+
 // --- GRANULÄRA FIREBASE-SKRIVNINGAR ---
 async function setUserChallengeCompleted(user, challengeId, isCompleted) {
     const completedRef = database.ref(`jukola_data/users/${user._key}/completed`);
@@ -615,7 +871,6 @@ async function toggleChallenge(id) {
             const claimRef = database.ref(`jukola_data/firstClaims/${id}`);
 
             if (!isAlreadyDone) {
-                // Kontrollera även äldre claims från användarlistan
                 const existingOwner = getFirstClaimOwner(id);
                 if (existingOwner && existingOwner.userKey !== user._key) {
                     showToast(`För sent! Utmaningen är redan tagen av ${existingOwner.username}.`, true);
@@ -625,7 +880,7 @@ async function toggleChallenge(id) {
 
                 const result = await claimRef.transaction((current) => {
                     if (current && current.userKey !== user._key) {
-                        return; // Avbryt — någon annan hann före!
+                        return;
                     }
                     return { userKey: user._key, username: user.username };
                 });
@@ -638,6 +893,16 @@ async function toggleChallenge(id) {
                 }
 
                 await setUserChallengeCompleted(user, id, true);
+                if (!user.isAdmin) {
+                    pushFeedEvent({
+                        type: "challenge",
+                        username: user.username,
+                        challengeId: ch.id,
+                        challengeText: ch.text,
+                        points: ch.points,
+                        isFirst: true
+                    });
+                }
             } else {
                 await claimRef.transaction((current) => {
                     if (current && current.userKey === user._key) {
@@ -651,6 +916,16 @@ async function toggleChallenge(id) {
         }
 
         await setUserChallengeCompleted(user, id, !isAlreadyDone);
+        if (!isAlreadyDone && ch && !user.isAdmin) {
+            pushFeedEvent({
+                type: "challenge",
+                username: user.username,
+                challengeId: ch.id,
+                challengeText: ch.text,
+                points: ch.points,
+                isFirst: false
+            });
+        }
     } catch (err) {
         console.error("Kunde inte spara ändring:", err);
         showToast("Kunde inte spara ändringen. Kontrollera uppkopplingen.", true);
@@ -1075,7 +1350,6 @@ async function deleteUser(user) {
         const updates = {};
         updates[`users/${user._key}`] = null;
 
-        // Frigör eventuella "Först till kvarn"-utmaningar som löparen höll
         Object.entries(db_firstClaims).forEach(([chId, claim]) => {
             if (claim && (claim.userKey === user._key || claim.username === user.username)) {
                 updates[`firstClaims/${chId}`] = null;
@@ -1087,6 +1361,21 @@ async function deleteUser(user) {
     } catch (err) {
         console.error("Kunde inte radera användare:", err);
         showToast("Kunde inte radera löparen.", true);
+    }
+}
+
+async function clearActivityFeed() {
+    if (!currentUser || !currentUser.isAdmin) return;
+
+    const safeCheck = confirm("Är du säker på att du vill rensa hela händelselistan?");
+    if (!safeCheck) return;
+
+    try {
+        await database.ref("jukola_data/feed").remove();
+        showToast("Händelselistan har rensats.");
+    } catch (err) {
+        console.error("Kunde inte rensa händelselistan:", err);
+        showToast("Kunde inte rensa händelselistan. Kontrollera Firebase-reglerna.", true);
     }
 }
 
@@ -1223,27 +1512,104 @@ function closeUserModal() {
     document.getElementById("user-modal").classList.remove("active");
 }
 
+// --- QR-KOD MODAL ---
+function openQrModal() {
+    const modal = document.getElementById("qr-modal");
+    const container = document.getElementById("qr-code-container");
+    const urlText = document.getElementById("qr-url-text");
+    if (!modal || !container || !urlText) return;
+
+    const url = getShareUrl();
+    urlText.textContent = url;
+
+    if (window.PoangjaktQR && typeof window.PoangjaktQR.createQrSvgElement === "function") {
+        const svg = window.PoangjaktQR.createQrSvgElement(url, { fg: "#111827", bg: "#ffffff" });
+        container.replaceChildren(svg);
+    }
+
+    modal.classList.add("active");
+}
+
+function closeQrModal() {
+    const modal = document.getElementById("qr-modal");
+    if (modal) modal.classList.remove("active");
+}
+
+async function copyShareUrl() {
+    const url = getShareUrl();
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            showToast("Länk kopierad!");
+            return;
+        }
+    } catch (e) {
+        // Fall tillbaka på temporärt textfält
+    }
+
+    const temp = document.createElement("input");
+    temp.value = url;
+    document.body.appendChild(temp);
+    temp.select();
+    try {
+        document.execCommand("copy");
+        showToast("Länk kopierad!");
+    } catch (e) {
+        showToast("Kunde inte kopiera länken automatiskt.", true);
+    }
+    document.body.removeChild(temp);
+}
+
 // --- HÄNDELSELYSSNARE VID START ---
 document.addEventListener("DOMContentLoaded", () => {
+    initInstallBanner();
+    setAuthMode("login");
+
     if (currentUser) {
         showGameView();
     } else {
         switchView("login-view");
     }
 
-    // Inloggningsformulär (stöder Enter för inloggning)
+    // Flikar för Logga in / Skapa nytt konto
+    const tabLogin = document.getElementById("tab-login");
+    const tabRegister = document.getElementById("tab-register");
+    if (tabLogin) tabLogin.addEventListener("click", () => setAuthMode("login"));
+    if (tabRegister) tabRegister.addEventListener("click", () => setAuthMode("register"));
+
     const loginForm = document.getElementById("login-form");
     if (loginForm) {
         loginForm.addEventListener("submit", (e) => {
             e.preventDefault();
-            handleAuth("login");
+            handleAuth(authMode);
         });
     }
 
-    const registerBtn = document.getElementById("register-btn");
-    if (registerBtn) {
-        registerBtn.addEventListener("click", () => handleAuth("register"));
+    const quickRegBtn = document.getElementById("quick-register-btn");
+    if (quickRegBtn) {
+        quickRegBtn.addEventListener("click", () => {
+            const passInput = document.getElementById("password-input");
+            setAuthMode("register");
+            if (passInput && passInput.value.trim().length >= 4) {
+                handleAuth("register");
+            } else if (passInput) {
+                passInput.focus();
+            }
+        });
     }
+
+    // Visa/dölj lösenord på alla lösenordsfält
+    document.querySelectorAll(".toggle-password-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const targetId = btn.getAttribute("data-target");
+            const input = targetId ? document.getElementById(targetId) : null;
+            if (!input) return;
+            const isHidden = input.type === "password";
+            input.type = isHidden ? "text" : "password";
+            btn.textContent = isHidden ? "Dölj" : "Visa";
+            btn.setAttribute("aria-pressed", String(isHidden));
+        });
+    });
 
     const goResetBtn = document.getElementById("go-reset-btn");
     if (goResetBtn) {
@@ -1274,7 +1640,24 @@ document.addEventListener("DOMContentLoaded", () => {
     const backGameBtn = document.getElementById("back-game-btn");
     if (backGameBtn) backGameBtn.addEventListener("click", () => switchView("game-view"));
 
-    // Admin: lägg till utmaning
+    // QR-kod modal
+    const loginQrBtn = document.getElementById("login-qr-btn");
+    const gameQrBtn = document.getElementById("game-qr-btn");
+    const qrCloseBtn = document.getElementById("qr-close-btn");
+    const copyUrlBtn = document.getElementById("copy-url-btn");
+    const qrModal = document.getElementById("qr-modal");
+
+    if (loginQrBtn) loginQrBtn.addEventListener("click", openQrModal);
+    if (gameQrBtn) gameQrBtn.addEventListener("click", openQrModal);
+    if (qrCloseBtn) qrCloseBtn.addEventListener("click", closeQrModal);
+    if (copyUrlBtn) copyUrlBtn.addEventListener("click", copyShareUrl);
+    if (qrModal) {
+        qrModal.addEventListener("click", (e) => {
+            if (e.target === qrModal) closeQrModal();
+        });
+    }
+
+    // Admin: lägg till utmaning & rensa feed
     const addChallengeForm = document.getElementById("add-challenge-form");
     if (addChallengeForm) {
         addChallengeForm.addEventListener("submit", (e) => {
@@ -1282,6 +1665,9 @@ document.addEventListener("DOMContentLoaded", () => {
             addChallengeFromAdmin();
         });
     }
+
+    const clearFeedBtn = document.getElementById("clear-feed-btn");
+    if (clearFeedBtn) clearFeedBtn.addEventListener("click", clearActivityFeed);
 
     // Sökfält
     const searchInput = document.getElementById("search-input");
@@ -1296,18 +1682,28 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // Modal-stängning (X, bakgrund och Escape)
-    const modal = document.getElementById("user-modal");
+    // Profil-modal stängning
+    const userModal = document.getElementById("user-modal");
     const modalCloseBtn = document.getElementById("modal-close-btn");
     if (modalCloseBtn) modalCloseBtn.addEventListener("click", closeUserModal);
-    if (modal) {
-        modal.addEventListener("click", (e) => {
-            if (e.target === modal) closeUserModal();
+    if (userModal) {
+        userModal.addEventListener("click", (e) => {
+            if (e.target === userModal) closeUserModal();
         });
     }
+
+    // Escape stänger öppna modaler
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && modal && modal.classList.contains("active")) {
-            closeUserModal();
-        }
+        if (e.key !== "Escape") return;
+        if (userModal && userModal.classList.contains("active")) closeUserModal();
+        if (qrModal && qrModal.classList.contains("active")) closeQrModal();
     });
+
+    // Uppdatera relativa tidsstämplar i händelselistan var 30:e sekund
+    setInterval(() => {
+        const gameView = document.getElementById("game-view");
+        if (gameView && !gameView.classList.contains("hidden") && db_feed.length > 0) {
+            renderActivityFeed();
+        }
+    }, 30000);
 });

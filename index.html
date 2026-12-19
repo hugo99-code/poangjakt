@@ -15,27 +15,50 @@
 </head>
 <body>
 
+    <aside id="install-banner" class="install-banner hidden" aria-label="Installera som app">
+        <div class="install-banner-body">
+            <strong class="install-banner-title">📲 Ladda ned som app</strong>
+            <p id="install-banner-text" class="install-banner-text">Lägg till Poängjakt på hemskärmen för snabb åtkomst och appkänsla.</p>
+        </div>
+        <div class="install-banner-actions">
+            <button type="button" id="install-banner-btn" class="btn-small hidden">Installera</button>
+            <button type="button" id="install-banner-close" class="install-banner-close" aria-label="Stäng tips">&times;</button>
+        </div>
+    </aside>
+
     <section id="login-view" class="view">
         <div class="login-card">
             <h1>Poängjakt</h1>
-            <h2>Logga in eller Skapa konto</h2>
+
+            <div class="auth-tabs" role="tablist" aria-label="Välj inloggning eller registrering">
+                <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true">Logga in</button>
+                <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false">Skapa nytt konto</button>
+            </div>
+
             <form id="login-form">
                 <div class="input-group">
                     <input type="text" id="username-input" placeholder="Användarnamn" autocomplete="username" maxlength="50" required>
-                    <input type="password" id="password-input" placeholder="Lösenord" autocomplete="current-password" required>
+                    <div class="password-field">
+                        <input type="password" id="password-input" placeholder="Lösenord" autocomplete="current-password" required>
+                        <button type="button" class="toggle-password-btn" data-target="password-input" aria-label="Visa lösenord" aria-pressed="false">Visa</button>
+                    </div>
                 </div>
-                <button type="submit">Logga in</button>
-                <button type="button" id="register-btn" class="btn-secondary">Skapa nytt konto</button>
+                <button type="submit" id="auth-submit-btn">Logga in</button>
             </form>
 
-            <button type="button" id="go-reset-btn" class="btn-link">Vill du byta lösenord?</button>
-
             <p id="login-error" class="error-text" role="alert"></p>
+            <button type="button" id="quick-register-btn" class="btn-secondary btn-small hidden">Skapa konto med detta namn →</button>
+
+            <div class="card-footer-links">
+                <button type="button" id="go-reset-btn" class="btn-link">Byt lösenord</button>
+                <span class="link-divider" aria-hidden="true">·</span>
+                <button type="button" id="login-qr-btn" class="btn-link">Visa QR-kod</button>
+            </div>
 
             <div class="info-box">
                 <h3>Läs innan du skapar konto</h3>
                 <ul>
-                    <li>Börja med att ladda ned webbplatsen som en app på din mobil för bästa upplevelse</li>
+                    <li>Ladda gärna ned webbplatsen som en app på din mobil för bästa upplevelse</li>
                     <li>Användarnamn ska för enkelhetens skull vara förnamn och klubbens förkortning (t.ex. Hugo OKS)</li>
                     <li>Spelet är byggt på tillit, checka bara av genomförda utmaningar</li>
                     <li>Utmaningarna under "först till kvarn" går till den som genomför OCH checkar av utmaningen först</li>
@@ -52,8 +75,14 @@
             <form id="reset-form">
                 <div class="input-group">
                     <input type="text" id="reset-username-input" placeholder="Ditt användarnamn" autocomplete="username" required>
-                    <input type="password" id="reset-current-password-input" placeholder="Nuvarande lösenord" autocomplete="current-password" required>
-                    <input type="password" id="reset-password-input" placeholder="Nytt lösenord (minst 4 tecken)" autocomplete="new-password" minlength="4" required>
+                    <div class="password-field">
+                        <input type="password" id="reset-current-password-input" placeholder="Nuvarande lösenord" autocomplete="current-password" required>
+                        <button type="button" class="toggle-password-btn" data-target="reset-current-password-input" aria-label="Visa nuvarande lösenord" aria-pressed="false">Visa</button>
+                    </div>
+                    <div class="password-field">
+                        <input type="password" id="reset-password-input" placeholder="Nytt lösenord (minst 4 tecken)" autocomplete="new-password" minlength="4" required>
+                        <button type="button" class="toggle-password-btn" data-target="reset-password-input" aria-label="Visa nytt lösenord" aria-pressed="false">Visa</button>
+                    </div>
                 </div>
                 <button type="submit">Spara nytt lösenord</button>
                 <button type="button" id="back-login-btn" class="btn-secondary">Tillbaka</button>
@@ -68,6 +97,10 @@
                 <h1>Poängjakt</h1>
                 <p id="welcome-text">Laddar löpare...</p>
                 <button type="button" id="logout-btn" class="btn-link-white">Logga ut</button>
+            </div>
+
+            <div class="header-right">
+                <button type="button" id="game-qr-btn" class="btn-header-pill">Visa QR-kod</button>
             </div>
 
             <button type="button" id="admin-nav-btn" class="btn-admin-nav hidden">⚙️ Adminpanelen</button>
@@ -98,6 +131,14 @@
                         <tbody id="leaderboard-body"></tbody>
                     </table>
                 </div>
+            </section>
+
+            <section id="feed-section">
+                <div class="section-heading-row">
+                    <h2>Senaste händelser</h2>
+                    <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>Live</span>
+                </div>
+                <div id="activity-feed" class="feed-card" aria-live="polite"></div>
             </section>
         </main>
     </section>
@@ -159,6 +200,12 @@
                     <div id="admin-challenges-list" class="admin-challenges-list"></div>
                 </details>
             </section>
+
+            <section class="admin-card">
+                <h3>Händelselista</h3>
+                <p class="form-hint">Rensa test-händelser innan resan startar.</p>
+                <button type="button" id="clear-feed-btn" class="btn-danger">Rensa händelselista</button>
+            </section>
         </main>
     </section>
 
@@ -172,12 +219,28 @@
         </div>
     </div>
 
+    <div id="qr-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title">
+        <div class="modal-content qr-modal-content">
+            <div class="modal-header">
+                <h2 id="qr-modal-title">Visa QR-kod</h2>
+                <button type="button" id="qr-close-btn" class="modal-close-btn" aria-label="Stäng">&times;</button>
+            </div>
+            <div class="modal-body qr-modal-body">
+                <p class="qr-hint">Skanna med mobilkameran för att öppna Poängjakt direkt.</p>
+                <div id="qr-code-container" class="qr-code-box"></div>
+                <p id="qr-url-text" class="qr-url-text"></p>
+                <button type="button" id="copy-url-btn" class="btn-secondary">Kopiera länk</button>
+            </div>
+        </div>
+    </div>
+
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="challenges.js"></script>
+    <script src="qr.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
